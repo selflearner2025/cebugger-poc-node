@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Cebugger - Correlated Signals Panel</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .score-high { color: #16a34a; }   /* green */
+    .score-med  { color: #d97706; }   /* amber */
+    .score-low  { color: #94a3b8; }   /* slate */
+    .animate-spin { animation: spin 1s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .tool-initial {
+      width: 40px; height: 40px; display:inline-flex; align-items:center; justify-content:center; border-radius:8px; font-weight:700; color:white;
+    }
+    .hover-elev:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,0.35); }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-100">
+  <div id="app"></div>
+
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <script type="text/babel">
+  const { useState, useEffect } = React;
+  const API_URL = 'http://localhost:3000/api';
+
+  function badgeColor(tool) {
+    switch((tool||'').toLowerCase()){
+      case 'jenkins': return 'bg-red-600';
+      case 'terraform': return 'bg-purple-600';
+      case 'kubernetes': return 'bg-blue-600';
+      case 'prometheus': return 'bg-orange-600';
+      default: return 'bg-slate-600';
+    }
+  }
+
+  function ScoreChip({score}) {
+    if (score >= 80) return <span className="text-xs px-2 py-0.5 rounded score-high font-semibold">{score}</span>;
+    if (score >= 60) return <span className="text-xs px-2 py-0.5 rounded score-med font-semibold">{score}</span>;
+    return <span className="text-xs px-2 py-0.5 rounded score-low font-semibold">{score}</span>;
+  }
+
+  function getInitial(tool) {
+    if (!tool) return '?';
+    return tool[0].toUpperCase();
+  }
+
+  function App(){
+    const [query, setQuery] = useState('');
+    const [primary, setPrimary] = useState(null);
+    const [correlated, setCorrelated] = useState([]);
+    const [comparisons, setComparisons] = useState([]);
+    const [loading, setLoading] = useState(false);
+
+    async function analyze(tool) {
+      setLoading(true);
+      setPrimary(null);
+      setCorrelated([]);
+      setComparisons([]);
+      try {
+        const res = await fetch(`${API_URL}/analyze`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: query || '', tool: tool ? tool.toLowerCase() : undefined })
+        });
+        const data = await res.json();
+        setPrimary(data.primaryAnalysis || null);
+        setComparisons(data.comparisons || []);
+        setCorrelated(data.correlated || []);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    useEffect(()=> { /* initial default analyze for demo */ analyze('prometheus'); }, []);
+
+    // when user clicks a correlated entry, focus that tool
+    function openCorrelation(src) {
+      analyze(src);
+    }
+
+    // compute unique evidence for primary
+    function computeUniqueEvidence(primaryObj, comparisonsArr) {
+      if (!primaryObj) return [];
+      const otherTexts = new Set();
+      comparisonsArr.forEach(c => (c.evidence || []).forEach(e => otherTexts.add((e.text||'').trim())));
+      return (primaryObj.evidence || []).filter(e => !otherTexts.has((e.text||'').trim()));
+    }
+
+    const uniqueEvidence = computeUniqueEvidence(primary, comparisons);
+
+    return (
+      <div className="min-h-screen">
+        <header className="bg-slate-800 border-b border-slate-700 p-4">
+          <div className="max-w-7xl mx-auto flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="bg-blue-500 rounded p-2">🔍</div>
+              <div>
+                <h1 className="text-xl font-bold">Cebugger</h1>
+                <div className="text-slate-400 text-sm">Platform Engineer's RCA assistant</div>
+              </div>
+            </div>
+            <div><button className="px-4 py-2 rounded bg-blue-600">Dashboard</button></div>
+          </div>
+        </header>
+
+        <main className="max-w-7xl mx-auto p-6">
+          <div className="flex gap-3 mb-6">
+            <input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Describe issue or pick a tool..." className="flex-1 bg-slate-800 border border-slate-700 rounded px-4 py-3" />
+            <button onClick={()=>analyze()} className="bg-blue-600 px-4 py-3 rounded text-white">{loading ? 'Analyzing...' : 'Analyze'}</button>
+          </div>
+
+          <div className="grid grid-cols-4 gap-4 mb-6">
+            {['Jenkins','Kubernetes','Terraform','Prometheus'].map(t => (
+              <button key={t} onClick={()=>analyze(t)} className="bg-slate-800 border border-slate-700 rounded p-4 text-left hover-elev">
+                <div className="flex items-center gap-3">
+                  <div className={`tool-initial ${badgeColor(t.toLowerCase())}`}>{getInitial(t)}</div>
+                  <div>
+                    <div className="text-slate-200">{t}</div>
+                    <div className="text-slate-400 text-xs">Quick check</div>
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-3 gap-6">
+            {/* left area: primary RCA */}
+            <div className="col-span-2 space-y-4">
+              {primary ? (
+                <div className="bg-slate-800 border border-slate-700 rounded p-6">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h2 className="text-xl font-bold">{primary.summary}</h2>
+                      <div className={`inline-block text-xs mt-2 px-2 py-1 rounded text-white ${badgeColor(primary.toolType)}`}>{primary.toolType.toUpperCase()}</div>
+                      <div className="inline-block text-xs ml-2 px-2 py-1 rounded bg-emerald-700 text-white">{primary.confidence || 'high'}</div>
+                    </div>
+                    <div className="text-sm text-yellow-300 bg-yellow-900/10 px-3 py-1 rounded">Review required</div>
+                  </div>
+
+                  <p className="text-slate-300 mt-4">{primary.summaryDetail}</p>
+
+                  <div className="mt-4 bg-slate-900 p-4 rounded">
+                    <h4 className="text-sm text-slate-400 mb-2">Unique Evidence</h4>
+                    {uniqueEvidence.length === 0 ? <div className="text-slate-400 text-sm">No evidence unique to this tool — review correlated signals for related errors.</div> : (
+                      <ul className="space-y-2">
+                        {uniqueEvidence.map(u => (
+                          <li key={u.id} className="bg-slate-800 border border-slate-700 p-3 rounded">
+                            <div className="flex items-start justify-between">
+                              <div>
+                                <div className="font-semibold text-white">{u.text}</div>
+                                <div className="text-slate-400 text-xs">{u.detail}</div>
+                              </div>
+                              <div className="text-xs text-slate-400">{u.severity}</div>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  <div className="mt-4">
+                    <h4 className="text-sm text-slate-400 mb-2">Suggested Next Steps</h4>
+                    <div className="space-y-2">
+                      {(primary.suggestedActions || []).map(a => (
+                        <div key={a.id} className="bg-slate-900 p-3 rounded border border-slate-700">
+                          <div className="flex items-start justify-between">
+                            <div>
+                              <div className="text-white font-semibold">{a.action}</div>
+                              <div className="text-slate-400 text-xs">{a.rationale}</div>
+                              <pre className="bg-slate-950 text-xs text-blue-300 p-2 rounded mt-2">{a.command}</pre>
+                            </div>
+                            <div className="text-xs px-2 py-1 rounded text-white bg-red-600">{a.priority.toUpperCase()}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="bg-slate-800 border border-slate-700 p-12 rounded text-center">
+                  <div className="text-slate-400">Select a tool to view focused RCA & remediation</div>
+                </div>
+              )}
+            </div>
+
+            {/* right area: Correlated Signals panel (single list with justifications) */}
+            <div className="space-y-4">
+              <div className="bg-slate-800 border border-slate-700 rounded p-4">
+                <h4 className="text-sm text-slate-400 mb-2">Correlated Signals</h4>
+                {correlated.length === 0 ? (
+                  <div className="text-slate-400">No correlations yet — run an analysis or pick a tool</div>
+                ) : (
+                  <ul className="space-y-2">
+                    {correlated.map(c => (
+                      <li key={c.source} className="bg-slate-900 p-3 rounded border border-slate-700">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex-1">
+                            <div className="flex items-center gap-3">
+                              <div className={`tool-initial ${badgeColor(c.source)}`}>{getInitial(c.source)}</div>
+                              <div>
+                                <div className="font-semibold text-white capitalize">{c.source}</div>
+                                <div className="text-slate-400 text-xs">{c.message}</div>
+                              </div>
+                            </div>
+
+                            <div className="mt-2 text-slate-400 text-sm">
+                              <span className="font-semibold text-slate-200">Why:</span> {c.justification}
+                            </div>
+
+                            <div className="mt-1 text-xs text-slate-500">evidence: {(c.evidenceRefs || []).join(', ')}</div>
+                          </div>
+
+                          <div className="flex flex-col items-end gap-2">
+                            <ScoreChip score={c.score} />
+                            <div className="flex gap-2">
+                              <button className="text-xs bg-slate-700 px-2 py-1 rounded" onClick={()=>openCorrelation(c.source)}>Open</button>
+                            </div>
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="bg-slate-800 border border-slate-700 rounded p-4">
+                <h4 className="text-sm text-slate-400 mb-2">Event Details</h4>
+                <div className="text-slate-400 text-sm">Click "Open" on a correlated signal to focus that tool and see its RCA & suggested steps.</div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  ReactDOM.render(<App />, document.getElementById('app'));
+  </script>
+</body>
+</html>

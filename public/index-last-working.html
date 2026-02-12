@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cebugger - Platform Engineer's AI Assistant</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        .animate-spin {
+            animation: spin 1s linear infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100">
+    <div id="app"></div>
+
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const API_URL = 'http://localhost:3000/api';
+
+        // Icon Components
+        const SearchIcon = () => (
+            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+        );
+
+        const PlayIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+        );
+
+        const ClockIcon = () => (
+            <svg className="w-5 h-5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+        );
+
+        const ThumbsUpIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5" />
+            </svg>
+        );
+
+        const ThumbsDownIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 14H5.236a2 2 0 01-1.789-2.894l3.5-7A2 2 0 018.736 3h4.018a2 2 0 01.485.06l3.76.94m-7 10v5a2 2 0 002 2h.096c.5 0 .905-.405.905-.904 0-.715.211-1.413.608-2.008L17 13V4m-7 10h2m5-10h2a2 2 0 012 2v6a2 2 0 01-2 2h-2.5" />
+            </svg>
+        );
+
+        const EyeIcon = () => (
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+            </svg>
+        );
+
+        const CheckIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+            </svg>
+        );
+
+        const AlertIcon = () => (
+            <svg className="w-16 h-16 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+        );
+
+        const TerminalIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+        );
+
+        const BoxIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+            </svg>
+        );
+
+        const ServerIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" />
+            </svg>
+        );
+
+        const ActivityIcon = () => (
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+            </svg>
+        );
+
+        function App() {
+            const [query, setQuery] = useState('');
+            const [analysis, setAnalysis] = useState(null);
+            const [loading, setLoading] = useState(false);
+            const [feedback, setFeedback] = useState({});
+            const [incidents, setIncidents] = useState([]);
+            const [activeTab, setActiveTab] = useState('dashboard');
+
+            useEffect(() => {
+                fetchIncidents();
+            }, []);
+
+            const fetchIncidents = async () => {
+                try {
+                    const response = await fetch(`${API_URL}/incidents`);
+                    const data = await response.json();
+                    setIncidents(data);
+                } catch (error) {
+                    console.error('Error fetching incidents:', error);
+                }
+            };
+
+            const analyzeIncident = async () => {
+                setLoading(true);
+                setAnalysis(null);
+                setFeedback({});
+                
+                try {
+                    const response = await fetch(`${API_URL}/analyze`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ query })
+                    });
+                    const data = await response.json();
+                    setAnalysis(data);
+                } catch (error) {
+                    console.error('Error analyzing:', error);
+                    setFeedback({ type: 'error', message: 'Failed to analyze. Check if server is running on port 3000.' });
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const provideFeedback = async (helpful) => {
+                try {
+                    await fetch(`${API_URL}/feedback`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ 
+                            analysisId: analysis.id, 
+                            helpful 
+                        })
+                    });
+                    setFeedback({ 
+                        type: helpful ? 'positive' : 'negative', 
+                        message: helpful ? 'Thanks! This helps Cebugger learn.' : 'Noted. Cebugger will improve.' 
+                    });
+                    setTimeout(() => setFeedback({}), 3000);
+                } catch (error) {
+                    console.error('Error submitting feedback:', error);
+                }
+            };
+
+            const saveIncident = async () => {
+                if (!analysis) return;
+                
+                try {
+                    await fetch(`${API_URL}/incidents`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            date: new Date().toLocaleDateString(),
+                            summary: analysis.summary,
+                            rootCause: analysis.rootCause.primary,
+                            status: 'Reviewed'
+                        })
+                    });
+                    setFeedback({ type: 'success', message: 'Incident saved to knowledge base!' });
+                    fetchIncidents();
+                    setTimeout(() => setFeedback({}), 3000);
+                } catch (error) {
+                    console.error('Error saving incident:', error);
+                }
+            };
+
+            const quickAnalyze = async (source) => {
+                setQuery(`Check ${source} for latest issues`);
+                setLoading(true);
+                setAnalysis(null);
+                setFeedback({});
+                
+                try {
+                    const response = await fetch(`${API_URL}/analyze`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ query: `Check ${source} for latest issues` })
+                    });
+                    const data = await response.json();
+                    setAnalysis(data);
+                } catch (error) {
+                    console.error('Error analyzing:', error);
+                    setFeedback({ type: 'error', message: 'Failed to analyze. Check if server is running on port 3000.' });
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="min-h-screen bg-slate-900 text-slate-100">
+                    {/* Header */}
+                    <header className="bg-slate-800 border-b border-slate-700 px-6 py-4">
+                        <div className="flex items-center justify-between max-w-7xl mx-auto">
+                            <div className="flex items-center gap-3">
+                                <div className="bg-blue-500 p-2 rounded-lg">
+                                    <SearchIcon />
+                                </div>
+                                <div>
+                                    <h1 className="text-2xl font-bold text-white">Cebugger</h1>
+                                    <p className="text-slate-400 text-sm">Your Platform Engineer's AI Assistant</p>
+                                </div>
+                            </div>
+                            <div className="flex gap-2">
+                                <button
+                                    onClick={() => setActiveTab('dashboard')}
+                                    className={`px-4 py-2 rounded-lg transition ${activeTab === 'dashboard' ? 'bg-blue-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}`}
+                                >
+                                    Dashboard
+                                </button>
+                                <button
+                                    onClick={() => setActiveTab('incidents')}
+                                    className={`px-4 py-2 rounded-lg transition ${activeTab === 'incidents' ? 'bg-blue-600 text-white' : 'bg-slate-700 text-slate-300 hover:bg-slate-600'}`}
+                                >
+                                    Knowledge Base ({incidents.length})
+                                </button>
+                            </div>
+                        </div>
+                    </header>
+
+                    <main className="max-w-7xl mx-auto px-6 py-8">
+                        {activeTab === 'dashboard' ? (
+                            <>
+                                {/* Query Input */}
+                                <div className="mb-8">
+                                    <div className="flex gap-3">
+                                        <input
+                                            type="text"
+                                            value={query}
+                                            onChange={(e) => setQuery(e.target.value)}
+                                            placeholder="Ask about build failures, pod crashes, config drift... or leave blank for latest"
+                                            className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500"
+                                            onKeyPress={(e) => e.key === 'Enter' && analyzeIncident()}
+                                        />
+                                        <button
+                                            onClick={analyzeIncident}
+                                            disabled={loading}
+                                            className="bg-blue-600 hover:bg-blue-700 disabled:bg-slate-700 px-6 py-3 rounded-lg font-semibold transition flex items-center gap-2"
+                                        >
+                                            {loading ? (
+                                                <>
+                                                    <ClockIcon />
+                                                    Analyzing...
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <PlayIcon />
+                                                    Analyze
+                                                </>
+                                            )}
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Quick Actions */}
+                                <div className="grid grid-cols-4 gap-4 mb-8">
+                                    {[
+                                        { label: 'Jenkins', icon: TerminalIcon, color: 'bg-red-500' },
+                                        { label: 'Kubernetes', icon: BoxIcon, color: 'bg-blue-500' },
+                                        { label: 'Terraform', icon: ServerIcon, color: 'bg-purple-500' },
+                                        { label: 'Prometheus', icon: ActivityIcon, color: 'bg-orange-500' }
+                                    ].map((item) => (
+                                        <button
+                                            key={item.label}
+                                            onClick={() => quickAnalyze(item.label)}
+                                            className="bg-slate-800 border border-slate-700 hover:border-slate-600 p-4 rounded-lg transition group"
+                                        >
+                                            <div className={`${item.color} w-10 h-10 rounded-lg flex items-center justify-center mb-3 group-hover:scale-110 transition mx-auto`}>
+                                                <item.icon />
+                                            </div>
+                                            <p className="text-slate-300 text-sm font-medium">{item.label}</p>
+                                        </button>
+                                    ))}
+                                </div>
+
+                                {/* Analysis Results */}
+                                {analysis && (
+                                    <div className="space-y-6">
+                                        {/* Summary */}
+                                        <div className="bg-slate-800 border border-slate-700 rounded-lg p-6">
+                                            <div className="flex items-start justify-between mb-4">
+                                                <div>
+                                                    <h2 className="text-xl font-bold text-white mb-2">AI Analysis Summary</h2>
+                                                    <p className="text-slate-300">{analysis.summary}</p>
+                                                </div>
+                                                <div className="flex items-center gap-2 bg-yellow-500/20 text-yellow-400 px-3 py-1 rounded-full text-sm">
+                                                    <EyeIcon />
+                                                    Review Required
+                                                </div>
+                                            </div>
+                                            
+                                            <div className="bg-slate-900 rounded-lg p-4 mb-4">
+                                                <h3 className="text-sm font-semibold text-slate-400 mb-2">ROOT CAUSE HYPOTHESIS</h3>
+                                                <p className="text-white mb-2">{analysis.rootCause.primary}</p>
+                                                <p className="text-slate-400 text-sm">{analysis.rootCause.secondary}</p>
+                                            </div>
+
+                                            {/* Timeline */}
+                                            <div>
+                                                <h3 className="text-sm font-semibold text-slate-400 mb-3">EVENT TIMELINE</h3>
+                                                <div className="space-y-2">
+                                                    {analysis.timeline.map((event, idx) => (
+                                                        <div key={idx} className="flex items-center gap-3">
+                                                            <span className="text-slate-500 text-sm font-mono">{event.time}</span>
+                                                            <div className={`w-2 h-2 rounded-full ${event.type === 'error' ? 'bg-red-500' : event.type === 'warning' ? 'bg-yellow-500' : 'bg-blue-500'}`}></div>
+                                                            <span className="text-slate-300 text-sm">{event.event}</span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Evidence */}
+                                        <div>
+                                            <h3 className="text-lg font-bold text-white mb-4">Evidence Sources</h3>
+                                            <div className="grid grid-cols-2 gap-4">
+                                                {analysis.evidence.map((ev, idx) => (
+                                                    <div key={idx} className="bg-slate-800 border border-slate-700 rounded-lg p-4">
+                                                        <div className="flex items-center gap-3 mb-3">
+                                                            <div className="flex-1">
+                                                                <p className="text-white font-semibold text-sm">{ev.source}</p>
+                                                                <p className="text-slate-500 text-xs">{new Date(ev.timestamp).toLocaleTimeString()}</p>
+                                                            </div>
+                                                        </div>
+                                                        <p className="text-slate-300 text-sm mb-1">{ev.data}</p>
+                                                        <p className="text-slate-500 text-xs">{ev.detail}</p>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        {/* Similar Incidents */}
+                                        {analysis.similarIncidents && analysis.similarIncidents.length > 0 && (
+                                            <div className="bg-slate-800 border border-slate-700 rounded-lg p-6">
+                                                <h3 className="text-lg font-bold text-white mb-4">Similar Past Incidents</h3>
+                                                {analysis.similarIncidents.map((inc, idx) => (
+                                                    <div key={idx} className="bg-slate-900 rounded-lg p-4 mb-3 last:mb-0">
+                                                        <div className="flex items-center justify-between mb-2">
+                                                            <p className="text-slate-400 text-sm">{inc.date}</p>
+                                                            <span className="bg-green-500/20 text-green-400 px-2 py-1 rounded text-xs">{inc.outcome}</span>
+                                                        </div>
+                                                        <p className="text-white font-medium mb-2">{inc.summary}</p>
+                                                        <p className="text-slate-400 text-sm">Resolution: {inc.resolution}</p>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+
+                                        {/* Suggested Actions */}
+                                        <div className="bg-slate-800 border border-slate-700 rounded-lg p-6">
+                                            <h3 className="text-lg font-bold text-white mb-4">Suggested Next Steps</h3>
+                                            <div className="space-y-3">
+                                                {analysis.suggestedActions.map((action, idx) => (
+                                                    <div key={idx} className="bg-slate-900 rounded-lg p-4">
+                                                        <div className="flex items-start gap-3 mb-2">
+                                                            <span className={`px-2 py-1 rounded text-xs font-semibold ${action.priority === 'high' ? 'bg-red-500/20 text-red-400' : 'bg-yellow-500/20 text-yellow-400'}`}>
+                                                                {action.priority.toUpperCase()}
+                                                            </span>
+                                                            <div className="flex-1">
+                                                                <p className="text-white font-semibold mb-1">{action.action}</p>
+                                                                <code className="text-blue-400 text-sm bg-slate-950 px-2 py-1 rounded block mb-2">{action.command}</code>
+                                                                <p className="text-slate-400 text-sm">{action.rationale}</p>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </div>
+
+                                        {/* Human Review */}
+                                        <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-6">
+                                            <h3 className="text-lg font-bold text-white mb-4">Human Review</h3>
+                                            <p className="text-slate-300 mb-4">
+                                                Review the evidence and suggestions above, then decide on the next action.
+                                            </p>
+                                            <div className="flex gap-3">
+                                                <button
+                                                    onClick={() => provideFeedback(true)}
+                                                    className="flex-1 bg-green-600 hover:bg-green-700 px-4 py-3 rounded-lg font-semibold transition flex items-center justify-center gap-2"
+                                                >
+                                                    <ThumbsUpIcon />
+                                                    Helpful
+                                                </button>
+                                                <button
+                                                    onClick={() => provideFeedback(false)}
+                                                    className="flex-1 bg-slate-700 hover:bg-slate-600 px-4 py-3 rounded-lg font-semibold transition flex items-center justify-center gap-2"
+                                                >
+                                                    <ThumbsDownIcon />
+                                                    Not Helpful
+                                                </button>
+                                                <button
+                                                    onClick={saveIncident}
+                                                    className="flex-1 bg-blue-600 hover:bg-blue-700 px-4 py-3 rounded-lg font-semibold transition"
+                                                >
+                                                    Save to Knowledge Base
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        {/* Feedback Message */}
+                                        {feedback.message && (
+                                            <div className={`${feedback.type === 'positive' ? 'bg-green-500/20 border-green-500/30' : feedback.type === 'negative' ? 'bg-red-500/20 border-red-500/30' : feedback.type === 'error' ? 'bg-red-500/20 border-red-500/30' : 'bg-blue-500/20 border-blue-500/30'} border rounded-lg p-4 flex items-center gap-3`}>
+                                                <CheckIcon />
+                                                <p className="text-white">{feedback.message}</p>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                {/* Empty State */}
+                                {!analysis && !loading && (
+                                    <div className="bg-slate-800 border border-slate-700 rounded-lg p-12 text-center">
+                                        <div className="flex justify-center mb-4">
+                                            <SearchIcon />
+                                        </div>
+                                        <h3 className="text-xl font-bold text-white mb-2">Ready to Assist</h3>
+                                        <p className="text-slate-400">
+                                            Click a quick action above, type a query, or click Analyze to review the latest production issues.
+                                        </p>
+                                    </div>
+                                )}
+                            </>
+                        ) : (
+                            /* Knowledge Base Tab */
+                            <div>
+                                <h2 className="text-2xl font-bold text-white mb-6">Incident Knowledge Base</h2>
+                                {incidents.length === 0 ? (
+                                    <div className="bg-slate-800 border border-slate-700 rounded-lg p-12 text-center">
+                                        <AlertIcon />
+                                        <h3 className="text-xl font-bold text-white mb-2 mt-4">No Incidents Saved Yet</h3>
+                                        <p className="text-slate-400">
+                                            Analyze incidents and save them to build your team's troubleshooting knowledge base.
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-4">
+                                        {incidents.map((inc) => (
+                                            <div key={inc.id} className="bg-slate-800 border border-slate-700 rounded-lg p-6">
+                                                <div className="flex items-start justify-between mb-3">
+                                                    <div className="flex-1">
+                                                        <div className="flex items-center gap-3 mb-2">
+                                                            <span className="text-slate-500 text-sm">{inc.date}</span>
+                                                            <span className="px-2 py-1 rounded text-xs font-semibold bg-green-500/20 text-green-400">
+                                                                {inc.status}
+                                                            </span>
+                                                        </div>
+                                                        <h3 className="text-white font-semibold mb-2">{inc.summary}</h3>
+                                                        <p className="text-slate-400 text-sm">{inc.rootCause}</p>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </main>
+                </div>
+            );
+        }
+
+        ReactDOM.render(<App />, document.getElementById('app'));
+    </script>
+</body>
+</html>

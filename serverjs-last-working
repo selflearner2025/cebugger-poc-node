@@ -1,0 +1,603 @@
+const express = require('express');
+const cors = require('cors');
+const bodyParser = require('body-parser');
+const path = require('path');
+
+const app = express();
+const PORT = 3000;
+
+// Middleware
+app.use(cors());
+app.use(bodyParser.json());
+app.use(express.static('public'));
+
+// Mock data sources
+const mockData = {
+  jenkins: [
+    {
+      id: 'build-542',
+      timestamp: new Date(Date.now() - 300000).toISOString(),
+      status: 'failed',
+      stage: 'Terraform Apply',
+      log: 'Error: resource "aws_vpc_endpoint" already exists\n  on vpc.tf line 41\n  resource aws_vpc_endpoint "s3_endpoint"',
+      commit: 'd2f9ab',
+      duration: '2m 34s'
+    },
+    {
+      id: 'build-541',
+      timestamp: new Date(Date.now() - 3600000).toISOString(),
+      status: 'success',
+      stage: 'Deploy',
+      commit: 'a1b2c3',
+      duration: '5m 12s'
+    }
+  ],
+  kubernetes: [
+    {
+      id: 'pod-restart-001',
+      timestamp: new Date(Date.now() - 180000).toISOString(),
+      pod: 'api-service-7d9f8b',
+      namespace: 'production',
+      status: 'CrashLoopBackOff',
+      restarts: 5,
+      error: 'Failed to connect to VPC endpoint s3.amazonaws.com',
+      lastLog: 'Error: ECONNREFUSED connecting to s3 endpoint'
+    }
+  ],
+  terraform: [
+    {
+      id: 'apply-log-542',
+      timestamp: new Date(Date.now() - 360000).toISOString(),
+      action: 'apply',
+      resource: 'aws_vpc_endpoint.s3_endpoint',
+      change: 'subnet_range: 10.0.1.0/24 → 10.0.2.0/24',
+      commit: 'd2f9ab',
+      user: 'devops-bot'
+    }
+  ],
+  prometheus: [
+    {
+      id: 'alert-001',
+      timestamp: new Date(Date.now() - 120000).toISOString(),
+      alert: 'HighPodRestartRate',
+      severity: 'warning',
+      message: 'Pod restart rate > 3/min for api-service',
+      labels: {
+        namespace: 'production',
+        pod: 'api-service'
+      }
+    }
+  ]
+};
+
+// Tool-specific analyses
+const analysisTemplates = {
+  jenkins: {
+    summary: 'Jenkins Build #542 failed during Terraform apply stage',
+    rootCause: {
+      primary: 'Build pipeline failed due to Terraform resource conflict',
+      secondary: 'The build was triggered by commit d2f9ab which attempted to create a resource that already exists in AWS'
+    },
+    evidence: [
+      {
+        source: 'Jenkins Build #542',
+        type: 'cicd',
+        severity: 'error',
+        data: 'Build failed at Terraform Apply stage',
+        detail: 'Exit code 1: terraform apply returned error',
+        timestamp: mockData.jenkins[0].timestamp
+      },
+      {
+        source: 'Jenkins Console Log',
+        type: 'cicd',
+        severity: 'error',
+        data: 'Error: resource "aws_vpc_endpoint" already exists',
+        detail: 'Conflict at vpc.tf line 41',
+        timestamp: mockData.jenkins[0].timestamp
+      },
+      {
+        source: 'Git Commit',
+        type: 'scm',
+        severity: 'info',
+        data: 'Commit d2f9ab by devops-bot',
+        detail: 'Modified vpc.tf - changed subnet configuration',
+        timestamp: new Date(Date.now() - 400000).toISOString()
+      },
+      {
+        source: 'Jenkins Pipeline History',
+        type: 'cicd',
+        severity: 'info',
+        data: 'Last successful build: #541 (1 hour ago)',
+        detail: 'Success rate: 95% over last 20 builds',
+        timestamp: mockData.jenkins[1].timestamp
+      }
+    ],
+    timeline: [
+      { time: new Date(Date.now() - 400000).toLocaleTimeString(), event: 'Commit d2f9ab pushed to main branch', type: 'info' },
+      { time: new Date(Date.now() - 300000).toLocaleTimeString(), event: 'Jenkins triggered build #542', type: 'info' },
+      { time: new Date(Date.now() - 300000).toLocaleTimeString(), event: 'Terraform plan succeeded', type: 'info' },
+      { time: new Date(Date.now() - 300000).toLocaleTimeString(), event: 'Terraform apply failed - resource conflict', type: 'error' }
+    ],
+    suggestedActions: [
+      {
+        priority: 'high',
+        action: 'Review Terraform state and AWS resources',
+        command: 'terraform state list | grep vpc_endpoint && aws ec2 describe-vpc-endpoints',
+        rationale: 'Verify if resource exists in state file vs actual AWS infrastructure'
+      },
+      {
+        priority: 'high',
+        action: 'Import existing resource into Terraform state',
+        command: 'terraform import aws_vpc_endpoint.s3_endpoint vpce-abc123',
+        rationale: 'If resource exists in AWS but not in state, import it to resolve conflict'
+      },
+      {
+        priority: 'medium',
+        action: 'Re-run Jenkins build after state correction',
+        command: 'Trigger build #543 manually or push new commit',
+        rationale: 'Once state is corrected, pipeline should succeed'
+      }
+    ],
+    similarIncidents: [
+      {
+        id: 'inc-2024-09-15',
+        date: '2024-09-15',
+        summary: 'Jenkins build failed due to Terraform state drift',
+        resolution: 'Imported existing AWS resources into Terraform state',
+        outcome: 'Resolved',
+        duration: '30 minutes',
+        engineer: 'Mike Johnson'
+      }
+    ]
+  },
+  
+  kubernetes: {
+    summary: 'Pod api-service-7d9f8b experiencing CrashLoopBackOff with 5 restarts',
+    rootCause: {
+      primary: 'Application pod unable to connect to VPC endpoint for S3 service',
+      secondary: 'Network connectivity issue likely caused by recent infrastructure changes'
+    },
+    evidence: [
+      {
+        source: 'Kubernetes Pod Status',
+        type: 'runtime',
+        severity: 'error',
+        data: 'Pod in CrashLoopBackOff state',
+        detail: 'api-service-7d9f8b has restarted 5 times in last 3 minutes',
+        timestamp: mockData.kubernetes[0].timestamp
+      },
+      {
+        source: 'Pod Logs',
+        type: 'runtime',
+        severity: 'error',
+        data: 'Connection refused to s3.amazonaws.com',
+        detail: 'Error: ECONNREFUSED - VPC endpoint unreachable',
+        timestamp: mockData.kubernetes[0].timestamp
+      },
+      {
+        source: 'Kubernetes Events',
+        type: 'runtime',
+        severity: 'warning',
+        data: 'Back-off restarting failed container',
+        detail: 'Exponential backoff delay: 80s',
+        timestamp: mockData.kubernetes[0].timestamp
+      },
+      {
+        source: 'Network Policy',
+        type: 'infrastructure',
+        severity: 'info',
+        data: 'VPC endpoint recently modified',
+        detail: 'Subnet configuration changed 6 minutes ago',
+        timestamp: new Date(Date.now() - 360000).toISOString()
+      }
+    ],
+    timeline: [
+      { time: new Date(Date.now() - 360000).toLocaleTimeString(), event: 'VPC endpoint configuration changed', type: 'warning' },
+      { time: new Date(Date.now() - 200000).toLocaleTimeString(), event: 'First pod restart detected', type: 'warning' },
+      { time: new Date(Date.now() - 180000).toLocaleTimeString(), event: 'CrashLoopBackOff state entered', type: 'error' },
+      { time: new Date(Date.now() - 120000).toLocaleTimeString(), event: 'Alert triggered: HighPodRestartRate', type: 'error' }
+    ],
+    suggestedActions: [
+      {
+        priority: 'high',
+        action: 'Check VPC endpoint connectivity from pod',
+        command: 'kubectl exec -it api-service-7d9f8b -- curl -v https://s3.amazonaws.com',
+        rationale: 'Verify network path to S3 endpoint from within the pod'
+      },
+      {
+        priority: 'high',
+        action: 'Review recent infrastructure changes',
+        command: 'kubectl describe pod api-service-7d9f8b',
+        rationale: 'Check pod networking configuration and recent events'
+      },
+      {
+        priority: 'medium',
+        action: 'Rollback to previous deployment if needed',
+        command: 'kubectl rollout undo deployment/api-service',
+        rationale: 'Quick recovery option if issue persists after infrastructure fix'
+      },
+      {
+        priority: 'low',
+        action: 'Increase pod resource limits',
+        command: 'kubectl set resources deployment/api-service --limits=memory=512Mi',
+        rationale: 'Rule out resource exhaustion as contributing factor'
+      }
+    ],
+    similarIncidents: [
+      {
+        id: 'inc-2024-10-01',
+        date: '2024-10-01',
+        summary: 'Pod crashes due to VPC endpoint misconfiguration',
+        resolution: 'Fixed security group rules to allow pod subnet access',
+        outcome: 'Resolved',
+        duration: '25 minutes',
+        engineer: 'Sarah Chen'
+      }
+    ]
+  },
+  
+  terraform: {
+    summary: 'Terraform apply detected resource conflict for VPC endpoint',
+    rootCause: {
+      primary: 'VPC endpoint resource already exists in AWS but not tracked in Terraform state',
+      secondary: 'State file is out of sync with actual infrastructure, likely due to manual AWS console change or state file corruption'
+    },
+    evidence: [
+      {
+        source: 'Terraform Apply Log',
+        type: 'infrastructure',
+        severity: 'error',
+        data: 'Resource already exists error',
+        detail: 'aws_vpc_endpoint.s3_endpoint conflicts with existing resource vpce-abc123',
+        timestamp: mockData.terraform[0].timestamp
+      },
+      {
+        source: 'Terraform Plan',
+        type: 'infrastructure',
+        severity: 'warning',
+        data: 'Plan to create new VPC endpoint',
+        detail: 'Subnet range change: 10.0.1.0/24 → 10.0.2.0/24',
+        timestamp: new Date(Date.now() - 370000).toISOString()
+      },
+      {
+        source: 'Git Diff (commit d2f9ab)',
+        type: 'scm',
+        severity: 'info',
+        data: 'Modified vpc.tf configuration',
+        detail: 'Changed subnet_ids and availability_zone parameters',
+        timestamp: new Date(Date.now() - 400000).toISOString()
+      },
+      {
+        source: 'Terraform State File',
+        type: 'infrastructure',
+        severity: 'warning',
+        data: 'State file last updated 2 hours ago',
+        detail: 'Potential drift detected - state may be stale',
+        timestamp: new Date(Date.now() - 7200000).toISOString()
+      }
+    ],
+    timeline: [
+      { time: new Date(Date.now() - 400000).toLocaleTimeString(), event: 'Code change committed to vpc.tf', type: 'info' },
+      { time: new Date(Date.now() - 370000).toLocaleTimeString(), event: 'Terraform plan executed successfully', type: 'info' },
+      { time: new Date(Date.now() - 360000).toLocaleTimeString(), event: 'Terraform apply initiated', type: 'info' },
+      { time: new Date(Date.now() - 360000).toLocaleTimeString(), event: 'Resource conflict detected - apply failed', type: 'error' }
+    ],
+    suggestedActions: [
+      {
+        priority: 'high',
+        action: 'Refresh Terraform state from AWS',
+        command: 'terraform refresh',
+        rationale: 'Sync state file with current AWS infrastructure to detect drift'
+      },
+      {
+        priority: 'high',
+        action: 'Import existing VPC endpoint into state',
+        command: 'terraform import aws_vpc_endpoint.s3_endpoint vpce-abc123',
+        rationale: 'Bring existing resource under Terraform management'
+      },
+      {
+        priority: 'medium',
+        action: 'Verify AWS resources manually',
+        command: 'aws ec2 describe-vpc-endpoints --filters "Name=service-name,Values=com.amazonaws.us-east-1.s3"',
+        rationale: 'Confirm actual state of VPC endpoints in AWS account'
+      },
+      {
+        priority: 'low',
+        action: 'Enable Terraform state locking',
+        command: 'Configure S3 backend with DynamoDB state locking',
+        rationale: 'Prevent future state file conflicts and concurrent modifications'
+      }
+    ],
+    similarIncidents: [
+      {
+        id: 'inc-2024-10-24',
+        date: '2024-10-24',
+        summary: 'VPC endpoint conflict after subnet change',
+        resolution: 'Refreshed Terraform state file with: terraform state rm aws_vpc_endpoint.s3_endpoint',
+        outcome: 'Resolved',
+        duration: '45 minutes',
+        engineer: 'Sarah Chen'
+      }
+    ]
+  },
+  
+  prometheus: {
+    summary: 'High pod restart rate alert triggered for api-service in production',
+    rootCause: {
+      primary: 'Application pods failing health checks and restarting repeatedly',
+      secondary: 'Root cause appears to be network connectivity issue to external dependencies'
+    },
+    evidence: [
+      {
+        source: 'Prometheus Alert',
+        type: 'monitoring',
+        severity: 'warning',
+        data: 'HighPodRestartRate threshold exceeded',
+        detail: 'Pod restart rate: 5 restarts/minute (threshold: 3/min)',
+        timestamp: mockData.prometheus[0].timestamp
+      },
+      {
+        source: 'Prometheus Metrics',
+        type: 'monitoring',
+        severity: 'error',
+        data: 'Container restart count spiking',
+        detail: 'kube_pod_container_status_restarts_total{pod="api-service-7d9f8b"} = 5',
+        timestamp: mockData.prometheus[0].timestamp
+      },
+      {
+        source: 'Grafana Dashboard',
+        type: 'monitoring',
+        severity: 'warning',
+        data: 'Error rate increased to 100%',
+        detail: 'HTTP 500 errors on /health endpoint',
+        timestamp: new Date(Date.now() - 150000).toISOString()
+      },
+      {
+        source: 'Node Exporter',
+        type: 'monitoring',
+        severity: 'info',
+        data: 'Node resources healthy',
+        detail: 'CPU: 45%, Memory: 62%, Disk: 38%',
+        timestamp: new Date(Date.now() - 120000).toISOString()
+      }
+    ],
+    timeline: [
+      { time: new Date(Date.now() - 200000).toLocaleTimeString(), event: 'First restart detected by Prometheus', type: 'warning' },
+      { time: new Date(Date.now() - 150000).toLocaleTimeString(), event: 'Error rate spike to 100%', type: 'error' },
+      { time: new Date(Date.now() - 120000).toLocaleTimeString(), event: 'Alert threshold exceeded (3+ restarts/min)', type: 'error' },
+      { time: new Date(Date.now() - 120000).toLocaleTimeString(), event: 'PagerDuty notification sent', type: 'info' }
+    ],
+    suggestedActions: [
+      {
+        priority: 'high',
+        action: 'Check application logs for errors',
+        command: 'kubectl logs -f api-service-7d9f8b --previous',
+        rationale: 'Review logs from crashed container to identify failure reason'
+      },
+      {
+        priority: 'high',
+        action: 'Review correlated metrics in Grafana',
+        command: 'Open dashboard: Production - API Service Health',
+        rationale: 'Analyze CPU, memory, network, and dependency metrics for anomalies'
+      },
+      {
+        priority: 'medium',
+        action: 'Verify external dependency health',
+        command: 'curl -v https://s3.amazonaws.com && dig s3.amazonaws.com',
+        rationale: 'Rule out external service or DNS issues'
+      },
+      {
+        priority: 'low',
+        action: 'Adjust alert threshold if false positive',
+        command: 'Edit PrometheusRule: HighPodRestartRate threshold',
+        rationale: 'Fine-tune alert sensitivity to reduce noise'
+      }
+    ],
+    similarIncidents: [
+      {
+        id: 'inc-2024-09-28',
+        date: '2024-09-28',
+        summary: 'High restart rate due to OOMKilled pods',
+        resolution: 'Increased memory limits from 256Mi to 512Mi',
+        outcome: 'Resolved',
+        duration: '20 minutes',
+        engineer: 'Alex Rivera'
+      }
+    ]
+  },
+  
+  default: {
+    summary: 'Multi-system incident detected across CI/CD pipeline and runtime',
+    rootCause: {
+      primary: 'VPC endpoint resource conflict causing cascading failures',
+      secondary: 'Recent subnet range change (commit d2f9ab) triggered state drift and network connectivity issues'
+    },
+    evidence: [
+      {
+        source: 'Jenkins Build #542',
+        type: 'cicd',
+        severity: 'error',
+        data: 'Failed at Terraform Apply stage',
+        detail: 'Error: resource "aws_vpc_endpoint" already exists at vpc.tf:41',
+        timestamp: mockData.jenkins[0].timestamp
+      },
+      {
+        source: 'Terraform Log',
+        type: 'infrastructure',
+        severity: 'warning',
+        data: 'Commit d2f9ab changed subnet_range',
+        detail: '10.0.1.0/24 → 10.0.2.0/24',
+        timestamp: mockData.terraform[0].timestamp
+      },
+      {
+        source: 'Kubernetes',
+        type: 'runtime',
+        severity: 'error',
+        data: 'Pod api-service-7d9f8b in CrashLoopBackOff',
+        detail: 'Failed to connect to VPC endpoint (5 restarts)',
+        timestamp: mockData.kubernetes[0].timestamp
+      },
+      {
+        source: 'Prometheus',
+        type: 'monitoring',
+        severity: 'warning',
+        data: 'HighPodRestartRate alert triggered',
+        detail: 'Pod restart rate > 3/min',
+        timestamp: mockData.prometheus[0].timestamp
+      }
+    ],
+    timeline: [
+      { time: new Date(mockData.terraform[0].timestamp).toLocaleTimeString(), event: 'Terraform apply started (commit d2f9ab)', type: 'info' },
+      { time: new Date(mockData.jenkins[0].timestamp).toLocaleTimeString(), event: 'Build #542 failed - resource conflict', type: 'error' },
+      { time: new Date(mockData.kubernetes[0].timestamp).toLocaleTimeString(), event: 'K8s pods start crashing', type: 'error' },
+      { time: new Date(mockData.prometheus[0].timestamp).toLocaleTimeString(), event: 'Alert: HighPodRestartRate', type: 'warning' }
+    ],
+    suggestedActions: [
+      {
+        priority: 'high',
+        action: 'Refresh Terraform state file',
+        command: 'terraform state rm aws_vpc_endpoint.s3_endpoint',
+        rationale: 'Similar incident on 2024-10-24 resolved this way'
+      },
+      {
+        priority: 'medium',
+        action: 'Verify VPC endpoint exists in AWS Console',
+        command: 'aws ec2 describe-vpc-endpoints --filters "Name=tag:Name,Values=s3_endpoint"',
+        rationale: 'Confirm actual AWS resource state'
+      },
+      {
+        priority: 'medium',
+        action: 'Restart affected K8s pods after fix',
+        command: 'kubectl rollout restart deployment/api-service',
+        rationale: 'Pods will reconnect once VPC endpoint is properly configured'
+      }
+    ],
+    similarIncidents: [
+      {
+        id: 'inc-2024-10-24',
+        date: '2024-10-24',
+        summary: 'VPC endpoint conflict after subnet change',
+        resolution: 'Refreshed Terraform state file with: terraform state rm aws_vpc_endpoint.s3_endpoint',
+        outcome: 'Resolved',
+        duration: '45 minutes',
+        engineer: 'Sarah Chen'
+      }
+    ]
+  }
+};
+
+// Store incidents in memory
+let savedIncidents = [];
+
+// API Routes
+app.get('/api/sources', (req, res) => {
+  res.json({
+    jenkins: mockData.jenkins.length,
+    kubernetes: mockData.kubernetes.length,
+    terraform: mockData.terraform.length,
+    prometheus: mockData.prometheus.length
+  });
+});
+
+app.get('/api/sources/:source', (req, res) => {
+  const source = req.params.source;
+  if (mockData[source]) {
+    res.json(mockData[source]);
+  } else {
+    res.status(404).json({ error: 'Source not found' });
+  }
+});
+
+// Analyze incident - now with tool-specific analysis
+app.post('/api/analyze', (req, res) => {
+  const { query } = req.body;
+  
+  // Simulate AI processing delay
+  setTimeout(() => {
+    // Determine which tool to analyze based on query
+    let toolType = 'default';
+    const queryLower = (query || '').toLowerCase();
+    
+    if (queryLower.includes('jenkins') || queryLower.includes('build') || queryLower.includes('ci')) {
+      toolType = 'jenkins';
+    } else if (queryLower.includes('kubernetes') || queryLower.includes('k8s') || queryLower.includes('pod')) {
+      toolType = 'kubernetes';
+    } else if (queryLower.includes('terraform') || queryLower.includes('tf') || queryLower.includes('infrastructure')) {
+      toolType = 'terraform';
+    } else if (queryLower.includes('prometheus') || queryLower.includes('alert') || queryLower.includes('metric')) {
+      toolType = 'prometheus';
+    }
+    
+    const template = analysisTemplates[toolType];
+    
+    const analysis = {
+      id: `analysis-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      query: query || 'Analyze latest production issue',
+      toolType: toolType,
+      ...template,
+      confidence: 'high',
+      humanReviewRequired: true
+    };
+    
+    res.json(analysis);
+  }, 1500);
+});
+
+// Save incident feedback
+app.post('/api/incidents', (req, res) => {
+  const incident = {
+    ...req.body,
+    id: `incident-${Date.now()}`,
+    savedAt: new Date().toISOString()
+  };
+  
+  savedIncidents.push(incident);
+  res.json({ success: true, incident });
+});
+
+// Get saved incidents
+app.get('/api/incidents', (req, res) => {
+  res.json(savedIncidents);
+});
+
+// Feedback endpoint
+app.post('/api/feedback', (req, res) => {
+  const { analysisId, helpful } = req.body;
+  console.log(`Feedback received for ${analysisId}: ${helpful ? 'Helpful' : 'Not helpful'}`);
+  res.json({ success: true, message: 'Feedback recorded' });
+});
+
+// Serve frontend
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+// Start server
+app.listen(PORT, () => {
+  console.log(`
+╔═══════════════════════════════════════════════════════════╗
+║                                                           ║
+║   🚀 Cebugger PoC Server Running                         ║
+║                                                           ║
+║   📍 URL: http://localhost:${PORT}                          ║
+║                                                           ║
+║   🔌 API Endpoints:                                       ║
+║      GET  /api/sources                                   ║
+║      GET  /api/sources/:source                           ║
+║      POST /api/analyze                                   ║
+║      GET  /api/incidents                                 ║
+║      POST /api/incidents                                 ║
+║      POST /api/feedback                                  ║
+║                                                           ║
+║   🛠️  Tool-Specific Analysis:                            ║
+║      ✓ Jenkins CI/CD                                     ║
+║      ✓ Kubernetes Runtime                                ║
+║      ✓ Terraform Infrastructure                          ║
+║      ✓ Prometheus Monitoring                             ║
+║                                                           ║
+║   Press Ctrl+C to stop                                   ║
+║                                                           ║
+╚═══════════════════════════════════════════════════════════╝
+  `);
+});

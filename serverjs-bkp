@@ -1,0 +1,261 @@
+const express = require('express');
+const cors = require('cors');
+const bodyParser = require('body-parser');
+const path = require('path');
+
+const app = express();
+const PORT = 3000;
+
+// Middleware
+app.use(cors());
+app.use(bodyParser.json());
+app.use(express.static('public'));
+
+// Mock data sources
+const mockData = {
+  jenkins: [
+    {
+      id: 'build-542',
+      timestamp: new Date(Date.now() - 300000).toISOString(),
+      status: 'failed',
+      stage: 'Terraform Apply',
+      log: 'Error: resource "aws_vpc_endpoint" already exists\n  on vpc.tf line 41\n  resource aws_vpc_endpoint "s3_endpoint"',
+      commit: 'd2f9ab',
+      duration: '2m 34s'
+    },
+    {
+      id: 'build-541',
+      timestamp: new Date(Date.now() - 3600000).toISOString(),
+      status: 'success',
+      stage: 'Deploy',
+      commit: 'a1b2c3',
+      duration: '5m 12s'
+    }
+  ],
+  kubernetes: [
+    {
+      id: 'pod-restart-001',
+      timestamp: new Date(Date.now() - 180000).toISOString(),
+      pod: 'api-service-7d9f8b',
+      namespace: 'production',
+      status: 'CrashLoopBackOff',
+      restarts: 5,
+      error: 'Failed to connect to VPC endpoint s3.amazonaws.com',
+      lastLog: 'Error: ECONNREFUSED connecting to s3 endpoint'
+    }
+  ],
+  terraform: [
+    {
+      id: 'apply-log-542',
+      timestamp: new Date(Date.now() - 360000).toISOString(),
+      action: 'apply',
+      resource: 'aws_vpc_endpoint.s3_endpoint',
+      change: 'subnet_range: 10.0.1.0/24 → 10.0.2.0/24',
+      commit: 'd2f9ab',
+      user: 'devops-bot'
+    }
+  ],
+  prometheus: [
+    {
+      id: 'alert-001',
+      timestamp: new Date(Date.now() - 120000).toISOString(),
+      alert: 'HighPodRestartRate',
+      severity: 'warning',
+      message: 'Pod restart rate > 3/min for api-service',
+      labels: {
+        namespace: 'production',
+        pod: 'api-service'
+      }
+    }
+  ]
+};
+
+const historicalIncidents = [
+  {
+    id: 'inc-2024-10-24',
+    date: '2024-10-24',
+    summary: 'VPC endpoint conflict after subnet change',
+    rootCause: 'Terraform state drift - resource existed in AWS but not in state file',
+    resolution: 'Refreshed Terraform state file with: terraform state rm aws_vpc_endpoint.s3_endpoint',
+    outcome: 'Resolved',
+    duration: '45 minutes',
+    engineer: 'Sarah Chen'
+  }
+];
+
+// Store incidents in memory (use a database in production)
+let savedIncidents = [];
+
+// API Routes
+
+// Get all data sources
+app.get('/api/sources', (req, res) => {
+  res.json({
+    jenkins: mockData.jenkins.length,
+    kubernetes: mockData.kubernetes.length,
+    terraform: mockData.terraform.length,
+    prometheus: mockData.prometheus.length
+  });
+});
+
+// Get data from specific source
+app.get('/api/sources/:source', (req, res) => {
+  const source = req.params.source;
+  if (mockData[source]) {
+    res.json(mockData[source]);
+  } else {
+    res.status(404).json({ error: 'Source not found' });
+  }
+});
+
+// Analyze incident
+app.post('/api/analyze', (req, res) => {
+  const { query } = req.body;
+  
+  // Simulate AI processing delay
+  setTimeout(() => {
+    const analysis = {
+      id: `analysis-${Date.now()}`,
+      timestamp: new Date().toISOString(),
+      query: query || 'Analyze latest production issue',
+      summary: 'Build #542 failed at Terraform apply stage due to resource conflict',
+      rootCause: {
+        primary: 'VPC endpoint resource already exists in AWS but not in Terraform state',
+        secondary: 'Recent subnet range change (commit d2f9ab) caused state drift'
+      },
+      evidence: [
+        {
+          source: 'Jenkins Build #542',
+          type: 'cicd',
+          severity: 'error',
+          data: 'Failed at Terraform Apply stage',
+          detail: 'Error: resource "aws_vpc_endpoint" already exists at vpc.tf:41',
+          timestamp: mockData.jenkins[0].timestamp
+        },
+        {
+          source: 'Terraform Log',
+          type: 'infrastructure',
+          severity: 'warning',
+          data: 'Commit d2f9ab changed subnet_range',
+          detail: '10.0.1.0/24 → 10.0.2.0/24',
+          timestamp: mockData.terraform[0].timestamp
+        },
+        {
+          source: 'Kubernetes',
+          type: 'runtime',
+          severity: 'error',
+          data: 'Pod api-service-7d9f8b in CrashLoopBackOff',
+          detail: 'Failed to connect to VPC endpoint (5 restarts)',
+          timestamp: mockData.kubernetes[0].timestamp
+        },
+        {
+          source: 'Prometheus',
+          type: 'monitoring',
+          severity: 'warning',
+          data: 'HighPodRestartRate alert triggered',
+          detail: 'Pod restart rate > 3/min',
+          timestamp: mockData.prometheus[0].timestamp
+        }
+      ],
+      timeline: [
+        { 
+          time: new Date(mockData.terraform[0].timestamp).toLocaleTimeString(), 
+          event: 'Terraform apply started (commit d2f9ab)', 
+          type: 'info' 
+        },
+        { 
+          time: new Date(mockData.jenkins[0].timestamp).toLocaleTimeString(), 
+          event: 'Build #542 failed - resource conflict', 
+          type: 'error' 
+        },
+        { 
+          time: new Date(mockData.kubernetes[0].timestamp).toLocaleTimeString(), 
+          event: 'K8s pods start crashing', 
+          type: 'error' 
+        },
+        { 
+          time: new Date(mockData.prometheus[0].timestamp).toLocaleTimeString(), 
+          event: 'Alert: HighPodRestartRate', 
+          type: 'warning' 
+        }
+      ],
+      similarIncidents: historicalIncidents,
+      suggestedActions: [
+        {
+          priority: 'high',
+          action: 'Refresh Terraform state file',
+          command: 'terraform state rm aws_vpc_endpoint.s3_endpoint',
+          rationale: 'Similar incident on 2024-10-24 resolved this way'
+        },
+        {
+          priority: 'medium',
+          action: 'Verify VPC endpoint exists in AWS Console',
+          command: 'aws ec2 describe-vpc-endpoints --filters "Name=tag:Name,Values=s3_endpoint"',
+          rationale: 'Confirm actual AWS resource state'
+        },
+        {
+          priority: 'medium',
+          action: 'Restart affected K8s pods after fix',
+          command: 'kubectl rollout restart deployment/api-service',
+          rationale: 'Pods will reconnect once VPC endpoint is properly configured'
+        }
+      ],
+      confidence: 'high',
+      humanReviewRequired: true
+    };
+    
+    res.json(analysis);
+  }, 1500);
+});
+
+// Save incident feedback
+app.post('/api/incidents', (req, res) => {
+  const incident = {
+    ...req.body,
+    id: `incident-${Date.now()}`,
+    savedAt: new Date().toISOString()
+  };
+  
+  savedIncidents.push(incident);
+  res.json({ success: true, incident });
+});
+
+// Get saved incidents
+app.get('/api/incidents', (req, res) => {
+  res.json(savedIncidents);
+});
+
+// Feedback endpoint
+app.post('/api/feedback', (req, res) => {
+  const { analysisId, helpful } = req.body;
+  console.log(`Feedback received for ${analysisId}: ${helpful ? 'Helpful' : 'Not helpful'}`);
+  res.json({ success: true, message: 'Feedback recorded' });
+});
+
+// Serve frontend
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+// Start server
+app.listen(PORT, () => {
+  console.log(`
+╔═══════════════════════════════════════════════════════════╗
+║                                                           ║
+║   🚀 Cebugger PoC Server Running                         ║
+║                                                           ║
+║   📍 URL: http://localhost:${PORT}                          ║
+║                                                           ║
+║   🔌 API Endpoints:                                       ║
+║      GET  /api/sources                                   ║
+║      GET  /api/sources/:source                           ║
+║      POST /api/analyze                                   ║
+║      GET  /api/incidents                                 ║
+║      POST /api/incidents                                 ║
+║      POST /api/feedback                                  ║
+║                                                           ║
+║   Press Ctrl+C to stop                                   ║
+║                                                           ║
+╚═══════════════════════════════════════════════════════════╝
+  `);
+});
